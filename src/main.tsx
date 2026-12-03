@@ -8,6 +8,7 @@ import { RequestPage } from './pages/Request';
 import { StatusPage } from './pages/Status';
 import { GuidePage } from './pages/Guide';
 import { AdminPage } from './pages/Admin';
+import { TransparencyPage } from './pages/Transparency';
 import './styles.css';
 
 function NotFound() {
@@ -30,6 +31,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="status" element={<StatusPage />} />
             <Route path="guide" element={<GuidePage />} />
             <Route path="admin" element={<AdminPage />} />
+            <Route path="transparency" element={<TransparencyPage />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>

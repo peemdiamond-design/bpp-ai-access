@@ -303,3 +303,94 @@ export function dashboardStats(
       .sort((a, b) => b.active + b.pending - (a.active + a.pending) || a.dept.localeCompare(b.dept, 'th')),
   };
 }
+
+// ---------------------------------------------------------------- transparency (ChatGPT workspace ownership)
+
+export interface Payment {
+  id: string;
+  month: string; // YYYY-MM
+  amount: number; // บาท รวม VAT
+  ref: string; // เลขใบแจ้งหนี้ / ใบเสร็จ
+  note?: string;
+}
+
+/** Result of comparing the ChatGPT workspace member list with approved seats. */
+export interface RosterCheck {
+  at: number;
+  ok: boolean;
+  approved: number;
+  workspace: number;
+  missing: number; // approved here but not in the workspace
+  extra: number; // in the workspace without approval
+}
+
+/** config/transparency — readable by signed-in members, written by admins. */
+export interface Transparency {
+  ownerName: string;
+  ownerPosition: string;
+  accountType: 'personal' | 'unit';
+  orderRef: string;
+  handoverDays: number;
+  coAdmins: string[];
+  plan: 'annual' | 'monthly';
+  pricePerSeat: number;
+  budget: number;
+  budgetPeriod: string;
+  payments: Payment[];
+  checks: RosterCheck[];
+  updatedAt?: number;
+}
+
+export const DEFAULT_TRANSPARENCY: Transparency = {
+  ownerName: '',
+  ownerPosition: '',
+  accountType: 'personal',
+  orderRef: '',
+  handoverDays: 7,
+  coAdmins: [],
+  plan: 'annual',
+  pricePerSeat: 630,
+  budget: 0,
+  budgetPeriod: '',
+  payments: [],
+  checks: [],
+};
+
+export function mergeTransparency(d?: Partial<Transparency> | null): Transparency {
+  return { ...DEFAULT_TRANSPARENCY, ...(d ?? {}) };
+}
+
+/** Pulls every e-mail address out of pasted text (any separators), lower-cased and de-duplicated. */
+export function parseEmails(text: string): string[] {
+  const found = text.toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g) ?? [];
+  return [...new Set(found)];
+}
+
+export interface RosterDiff {
+  matched: number;
+  missing: { name: string; email: string }[];
+  extra: string[];
+  workspace: number;
+}
+
+/** Compares approved seats with the e-mails found in the ChatGPT workspace member list. */
+export function compareRoster(
+  approved: Pick<AccessRequest, 'rank' | 'firstName' | 'lastName' | 'seatEmail'>[],
+  workspaceText: string,
+  exempt: string[] = [],
+): RosterDiff {
+  const ws = parseEmails(workspaceText);
+  const skip = new Set(exempt.map((e) => e.trim().toLowerCase()).filter(Boolean));
+  const wsSet = new Set(ws);
+  const approvedSet = new Set(approved.map((r) => r.seatEmail.trim().toLowerCase()));
+  const missing = approved
+    .filter((r) => !wsSet.has(r.seatEmail.trim().toLowerCase()))
+    .map((r) => ({ name: fullName(r), email: r.seatEmail }));
+  const extra = ws.filter((e) => !approvedSet.has(e) && !skip.has(e));
+  return { matched: approved.length - missing.length, missing, extra, workspace: ws.filter((e) => !skip.has(e)).length };
+}
+
+export function paymentSummary(payments: Payment[], budget: number) {
+  const paid = Math.round(payments.reduce((s, p) => s + p.amount, 0) * 100) / 100;
+  return { paid, remaining: Math.round((budget - paid) * 100) / 100, pct: budget > 0 ? Math.min(100, (paid / budget) * 100) : 0 };
+}

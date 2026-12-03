@@ -33,6 +33,7 @@ export function StatusPage() {
       <div className="card meter-card">
         <SeatMeter total={settings.totalSeats} used={settings.activeCount} pending={user ? pending.length : undefined} />
       </div>
+      <Link to="/transparency" className="tp-link"><Icon name="shield" size={18} /> ผู้ถือบัญชีเจ้าของ ค่าใช้จ่าย และผลตรวจรายชื่อ ดูได้ที่หน้าความโปร่งใส <Icon name="arrow" size={16} /></Link>
 
       {loading ? <Spinner /> : !user ? (
         <SignInGate title="รายชื่อผู้มีสิทธิ์แสดงเฉพาะกำลังพลที่เข้าสู่ระบบ">

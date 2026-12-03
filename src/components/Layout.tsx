@@ -74,6 +74,7 @@ export function Layout() {
           <p className="footer-note">
             <Icon name="lock" size={16} /> ห้ามนำข้อมูลชั้นความลับทางราชการและข้อมูลส่วนบุคคลใส่ลงในระบบ AI ทุกกรณี
           </p>
+          <Link to="/transparency" className="footer-link"><Icon name="shield" size={16} /> ความโปร่งใสในการบริหาร</Link>
         </div>
       </footer>
       <Toaster />

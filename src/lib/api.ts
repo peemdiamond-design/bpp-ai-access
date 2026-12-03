@@ -5,7 +5,7 @@ import {
 import { db } from '../firebase';
 import {
   addMonths, DEFAULT_SETTINGS, fullName, type AccessRequest, type AdminMeta, type Announcement, type AuditEntry,
-  type FormInput, type PublicSettings, type RosterEntry, type WsState,
+  type FormInput, type PublicSettings, type RosterCheck, type RosterEntry, type Transparency, type WsState,
 } from './model';
 
 export const refs = {
@@ -20,6 +20,7 @@ export const refs = {
   audit: () => collection(db, 'audit'),
   meta: (id: string) => doc(db, 'adminMeta', id),
   metaAll: () => collection(db, 'adminMeta'),
+  transparency: () => doc(db, 'config', 'transparency'),
 };
 
 export function watch<T>(q: Query<DocumentData>, cb: (rows: T[]) => void, onErr?: (e: Error) => void) {
@@ -271,4 +272,36 @@ export async function openCheckin(days: number, admin: string) {
 export async function closeCheckin(admin: string) {
   await setDoc(refs.settings(), { checkin: null }, { merge: true });
   await audit(admin, 'checkin-close');
+}
+
+// ---------------------------------------------------------------- transparency
+
+/** Saves the ownership / billing part of config/transparency (payments and checks have their own writers). */
+export async function saveTransparency(t: Partial<Transparency>, admin: string, what: string) {
+  const { payments: _p, checks: _c, ...rest } = t;
+  void _p; void _c;
+  await setDoc(refs.transparency(), { ...rest, updatedAt: Date.now() }, { merge: true });
+  await audit(admin, 'transparency', '', what);
+}
+
+export async function savePayments(payments: Transparency['payments'], admin: string, what: string) {
+  await setDoc(refs.transparency(), { payments, updatedAt: Date.now() }, { merge: true });
+  await audit(admin, 'payment', '', what);
+}
+
+/** Appends a roster check (keeps the latest 24) and logs the full detail in the admin-only audit log. */
+export async function saveRosterCheck(check: RosterCheck, admin: string, detail: string) {
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(refs.transparency());
+    const prev = ((snap.data()?.checks as RosterCheck[] | undefined) ?? []);
+    tx.set(refs.transparency(), { checks: [check, ...prev].slice(0, 24), updatedAt: Date.now() }, { merge: true });
+  });
+  await audit(admin, 'roster-check', check.ok ? 'ตรงกัน' : 'ไม่ตรงกัน', detail);
+}
+
+/** E-mails in the workspace that never need an approval (e.g. the owner account). Admin-only. */
+export async function saveExemptEmails(emails: string[], admin: string) {
+  const clean = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+  await setDoc(refs.admins(), { exemptEmails: clean }, { merge: true });
+  await audit(admin, 'exempt', '', `${clean.length} อีเมล`);
 }

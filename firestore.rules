@@ -19,6 +19,11 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isAdmin();
     }
+    match /config/transparency {
+      // Workspace ownership, spending and roster checks: members can see them, admins keep them.
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
     match /config/admins {
       // Readable only by admins: a successful read is how the app detects admin rights.
       allow read, write: if isAdmin();

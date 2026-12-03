@@ -16,8 +16,9 @@ import {
   type AccessRequest, type AdminMeta, type Announcement, type AuditEntry, type PublicSettings, type RequestStatus,
 } from '../lib/model';
 import { Badge, errorText, Icon, Modal, Notice, SeatMeter, Spinner, toast } from '../components/ui';
+import { TransparencyTab } from './AdminTransparency';
 
-type Tab = 'dashboard' | 'requests' | 'members' | 'announcements' | 'settings' | 'audit';
+type Tab = 'dashboard' | 'requests' | 'members' | 'announcements' | 'transparency' | 'settings' | 'audit';
 type MemberFilter = 'all' | 'attention' | 'notInvited' | 'unconfirmed' | 'toRemove';
 type MetaMap = Record<string, AdminMeta | undefined>;
 
@@ -36,7 +37,7 @@ export function AdminPage() {
   const settings = mergeSettings(useLiveDoc<PublicSettings>(refs.settings, []).data ?? undefined);
   const reqs = useLiveQuery<AccessRequest>(isAdmin ? queries.allRequests : null, [isAdmin]);
   const metaRows = useLiveQuery<AdminMeta>(isAdmin ? queries.meta : null, [isAdmin]);
-  const adminsDoc = useLiveDoc<{ rejectReasons?: string[] }>(isAdmin ? refs.admins : null, [isAdmin]);
+  const adminsDoc = useLiveDoc<{ rejectReasons?: string[]; exemptEmails?: string[] }>(isAdmin ? refs.admins : null, [isAdmin]);
   const meta = useMemo(() => Object.fromEntries(metaRows.data.map((m) => [m.id, m])) as MetaMap, [metaRows.data]);
 
   if (loading) return <div className="wrap section"><Spinner /></div>;
@@ -56,6 +57,7 @@ export function AdminPage() {
     { id: 'requests', label: 'คำขอใหม่', icon: 'list', n: pending.length },
     { id: 'members', label: 'ผู้มีสิทธิ์', icon: 'users', n: renewals || undefined },
     { id: 'announcements', label: 'ประกาศ', icon: 'megaphone' },
+    { id: 'transparency', label: 'ความโปร่งใส', icon: 'shield' },
     { id: 'settings', label: 'ตั้งค่า', icon: 'settings' },
     { id: 'audit', label: 'บันทึกการทำงาน', icon: 'clock' },
   ];
@@ -86,6 +88,7 @@ export function AdminPage() {
           {tab === 'requests' && <RequestsTab rows={pending} all={reqs.data} ctx={ctx} />}
           {tab === 'members' && <MembersTab rows={approved} all={reqs.data} ctx={ctx} filter={memberFilter} setFilter={setMemberFilter} />}
           {tab === 'announcements' && <AnnouncementsTab admin={user.email!} />}
+          {tab === 'transparency' && <TransparencyTab approved={approved} admin={user.email!} exempt={adminsDoc.data?.exemptEmails ?? []} />}
           {tab === 'settings' && <SettingsTab settings={settings} admin={user.email!} reasons={ctx.reasons} />}
           {tab === 'audit' && <AuditTab />}
         </>
@@ -865,7 +868,8 @@ function AuditTab() {
     approve: 'อนุมัติ', reject: 'ไม่อนุมัติ', revoke: 'ถอนสิทธิ์', renew: 'ต่ออายุ', settings: 'แก้การตั้งค่า',
     recount: 'นับที่นั่งใหม่', admins: 'แก้ผู้ดูแล', 'announcement-add': 'เพิ่มประกาศ', 'announcement-edit': 'แก้ประกาศ', 'announcement-delete': 'ลบประกาศ',
     'manual-add': 'เพิ่มสมาชิกเอง', workspace: 'สถานะ ChatGPT', 'checkin-open': 'เปิดรอบยืนยัน', 'checkin-close': 'ปิดรอบยืนยัน',
-    'reject-reasons': 'แก้เหตุผลสำเร็จรูป',
+    'reject-reasons': 'แก้เหตุผลสำเร็จรูป', transparency: 'แก้ข้อมูลความโปร่งใส', payment: 'รายการชำระเงิน',
+    'roster-check': 'ตรวจรายชื่อ ChatGPT', exempt: 'แก้รายการยกเว้น',
   };
   if (loading) return <Spinner />;
   return data.length === 0 ? <p className="empty">ยังไม่มีบันทึก</p> : (

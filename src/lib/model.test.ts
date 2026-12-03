@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addMonths, DAY, DEFAULT_SETTINGS, dashboardStats, needsCheckin, queuePosition, seatState, seatSummary, toCsv, validateForm,
+  addMonths, compareRoster, DAY, DEFAULT_SETTINGS, dashboardStats, needsCheckin, parseEmails, paymentSummary, queuePosition,
+  seatState, seatSummary, toCsv, validateForm,
   type AccessRequest, type FormInput, type RosterEntry,
 } from './model';
 
@@ -89,5 +90,28 @@ describe('dashboardStats', () => {
     expect(needsCheckin({ status: 'approved' }, null)).toBe(false);
     expect(needsCheckin({ status: 'approved', checkinRound: 'r1' }, { round: 'r1', openedAt: 0, deadline: 0 })).toBe(false);
     expect(needsCheckin({ status: 'approved', checkinRound: 'r0' }, { round: 'r1', openedAt: 0, deadline: 0 })).toBe(true);
+  });
+});
+
+describe('transparency helpers', () => {
+  const a = (first: string, email: string) => ({ rank: 'ร.ต.อ.', firstName: first, lastName: 'ทดสอบ', seatEmail: email });
+
+  it('parses e-mails from messy pasted text', () => {
+    expect(parseEmails('Name\tA@x.com\nb@y.co.th, a@x.com; Owner <c@z.org>')).toEqual(['a@x.com', 'b@y.co.th', 'c@z.org']);
+  });
+
+  it('finds approved seats missing from the workspace and unapproved extras', () => {
+    const d = compareRoster([a('หนึ่ง', 'One@x.com'), a('สอง', 'two@x.com')], 'one@x.com\nstranger@x.com\nowner@x.com', ['owner@x.com']);
+    expect(d.matched).toBe(1);
+    expect(d.missing).toEqual([{ name: 'ร.ต.อ. สอง ทดสอบ', email: 'two@x.com' }]);
+    expect(d.extra).toEqual(['stranger@x.com']);
+    expect(d.workspace).toBe(2);
+  });
+
+  it('sums payments against the budget', () => {
+    const p = paymentSummary([{ id: '1', month: '2026-10', amount: 48535.2, ref: 'INV-1' }], 58523.2);
+    expect(p.paid).toBe(48535.2);
+    expect(p.remaining).toBe(9988);
+    expect(Math.round(p.pct)).toBe(83);
   });
 });
