@@ -8,6 +8,7 @@ import {
   upsertAnnouncement, type ManualMember,
 } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { DEFAULT_THEME, THEMES } from '../themes';
 import { useLiveDoc, useLiveQuery, useNow, useTitle } from '../lib/hooks';
 import {
   dashboardStats, daysLeft, DEFAULT_REJECT_REASONS, formatThaiDate, formatThaiDateTime, fullName, needsCheckin, RANKS,
@@ -813,6 +814,20 @@ function SettingsTab({ settings, admin, reasons }: { settings: PublicSettings; a
           <input id="s-ws" value={s.workspaceName} maxLength={60} onChange={(e) => setS({ ...s, workspaceName: e.target.value })} /></div>
         <div className="field"><label htmlFor="s-contact">ผู้ประสานงาน</label>
           <input id="s-contact" value={s.contact} maxLength={120} onChange={(e) => setS({ ...s, contact: e.target.value })} /></div>
+        <fieldset className="field theme-pick">
+          <legend className="label">ธีมสีของเว็บไซต์</legend>
+          <div className="theme-options">
+            {THEMES.map((t) => (
+              <label key={t.id} className={`theme-opt ${(s.theme ?? DEFAULT_THEME) === t.id ? 'on' : ''}`}>
+                <input type="radio" name="theme" value={t.id} checked={(s.theme ?? DEFAULT_THEME) === t.id} onChange={() => setS({ ...s, theme: t.id })} />
+                <span className="swatch" style={{ background: `linear-gradient(135deg, ${t.swatch[0]} 60%, ${t.swatch[1]} 60%)` }} />
+                <span><strong>{t.name}</strong><small>{t.desc}</small></span>
+                <a href={`/?theme=${t.id}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>ดูตัวอย่าง</a>
+              </label>
+            ))}
+          </div>
+          <small className="muted">กด "บันทึกการตั้งค่า" เพื่อใช้กับทุกคน · ลิงก์ดูตัวอย่างเปลี่ยนเฉพาะแท็บนั้น (เปิด <code>/?theme=reset</code> เพื่อกลับ)</small>
+        </fieldset>
         <div className="field"><label htmlFor="s-depts">รายชื่อสังกัด (บรรทัดละ 1 รายการ)</label>
           <textarea id="s-depts" rows={6} value={depts} onChange={(e) => setDepts(e.target.value)} /></div>
         <div className="actions">

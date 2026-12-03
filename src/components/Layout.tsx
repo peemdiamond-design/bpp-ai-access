@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
-import { useLiveQuery } from '../lib/hooks';
-import { queries } from '../lib/api';
-import type { Announcement } from '../lib/model';
+import { useLiveDoc, useLiveQuery } from '../lib/hooks';
+import { queries, refs } from '../lib/api';
+import type { Announcement, PublicSettings } from '../lib/model';
+import { applyTheme, resolveTheme } from '../themes';
 import { UNIT } from '../content';
 import { Icon, Logo, Toaster, toast, errorText } from './ui';
 import { CheckinBar } from './Checkin';
@@ -11,6 +12,9 @@ import { CheckinBar } from './Checkin';
 export function Layout() {
   const { user, isAdmin, signIn, signOut } = useAuth();
   const [open, setOpen] = useState(false);
+  const settingsDoc = useLiveDoc<PublicSettings>(refs.settings, []);
+  const savedTheme = settingsDoc.loading ? undefined : settingsDoc.data?.theme ?? '';
+  useEffect(() => { applyTheme(resolveTheme(savedTheme)); }, [savedTheme]);
   const loc = useLocation();
   useEffect(() => { setOpen(false); window.scrollTo(0, 0); }, [loc.pathname]);
 

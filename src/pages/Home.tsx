@@ -6,6 +6,7 @@ import { useLiveDoc, useLiveQuery, useTitle } from '../lib/hooks';
 import type { Announcement, PublicSettings } from '../lib/model';
 import { formatThaiDate } from '../lib/model';
 import { Icon, Logo, SeatMeter } from '../components/ui';
+import { ModelGuide } from '../components/ModelGuide';
 
 export function Home() {
   useTitle('');
@@ -86,10 +87,12 @@ export function Home() {
         </div>
       </section>
 
+      <ModelGuide />
+
       <section className="band">
         <div className="wrap section">
           <header className="section-head">
-            <p className="eyebrow dark">ทำไมต้อง ChatGPT Team</p>
+            <p className="eyebrow dark">ทำไมต้อง ChatGPT Business (Team)</p>
             <h2>ต่างจากบัญชีฟรีอย่างไร</h2>
           </header>
           <div className="grid-4">

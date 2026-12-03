@@ -54,6 +54,8 @@ export interface PublicSettings {
   workspaceName: string;
   /** Open "still using it?" confirmation round, or null when none is running. */
   checkin?: CheckinRound | null;
+  /** Site colour theme id (see src/themes.ts). */
+  theme?: string;
 }
 
 export interface CheckinRound {
