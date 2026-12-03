@@ -27,7 +27,7 @@ export function Layout() {
       <header className="site-header">
         <div className="wrap header-inner">
           <Link to="/" className="brand" aria-label="หน้าหลัก">
-            <Logo size={46} />
+            <Logo size={76} />
             <span>
               <strong>{UNIT.system}</strong>
               <small>{UNIT.short}</small>
@@ -62,7 +62,7 @@ export function Layout() {
       <footer className="site-footer">
         <div className="wrap footer-inner">
           <div className="brand footer-brand">
-            <Logo size={40} />
+            <Logo size={68} />
             <span><strong>{UNIT.full}</strong><small>ระบบบริหารสิทธิ์ใช้งาน ChatGPT Team ภายในหน่วย</small></span>
           </div>
           <p className="footer-note">

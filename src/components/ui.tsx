@@ -47,8 +47,12 @@ export function Icon({ name, size = 20, className }: { name: string; size?: numb
   );
 }
 
-export function Logo({ size = 44 }: { size?: number }) {
-  return <img src="/bpp-logo.svg" alt="ตราสัญลักษณ์ กองบัญชาการตำรวจตระเวนชายแดน" width={size} height={Math.round(size * 0.77)} className="logo-img" />;
+/** Unit emblem. `size` = rendered width in px; `full` adds the motto ribbon (use only at large sizes). */
+export function Logo({ size = 72, full = false }: { size?: number; full?: boolean }) {
+  return (
+    <img src={full ? '/bpp-logo-full.png' : '/bpp-logo.png'} alt="ตราสัญลักษณ์หน่วย"
+      width={size} height={Math.round(size * (full ? 0.581 : 0.484))} className="logo-img" />
+  );
 }
 
 export function SeatMeter({ total, used, pending, compact }: { total: number; used: number; pending?: number; compact?: boolean }) {

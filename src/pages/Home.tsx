@@ -32,7 +32,7 @@ export function Home() {
             </div>
           </div>
           <div className="hero-card">
-            <div className="hero-emblem"><Logo size={120} /></div>
+            <div className="hero-emblem"><Logo size={260} full /></div>
             <h2>ที่นั่ง ChatGPT Team ของหน่วย</h2>
             <SeatMeter total={settings.totalSeats} used={settings.activeCount} />
             <p className="hero-card-foot">อายุสิทธิ์ {settings.termMonths} เดือน ต่ออายุได้</p>
