@@ -25,6 +25,11 @@ export interface AccessRequest {
   adminNote?: string;
   approvedAt?: number;
   expiresAt?: number;
+  /** Set by the member when they confirm they still use their seat. */
+  checkinRound?: string;
+  checkinAt?: number;
+  /** Added directly by an admin (no sign-in account behind it). */
+  manual?: boolean;
 }
 
 /** Public-to-members roster entry. Holds only what other members may see. */
@@ -47,7 +52,34 @@ export interface PublicSettings {
   departments: string[];
   contact: string;
   workspaceName: string;
+  /** Open "still using it?" confirmation round, or null when none is running. */
+  checkin?: CheckinRound | null;
 }
+
+export interface CheckinRound {
+  round: string;
+  openedAt: number;
+  deadline: number;
+}
+
+/** ChatGPT workspace sync state, tracked by admins only. */
+export type WsState = 'none' | 'invited' | 'removed';
+
+/** Admin-only data per request (adminMeta/{uid}); never readable by members. */
+export interface AdminMeta {
+  id: string;
+  note?: string;
+  ws?: WsState;
+  updatedAt?: number;
+  updatedBy?: string;
+}
+
+export const DEFAULT_REJECT_REASONS = [
+  'ที่นั่งเต็ม กรุณายื่นใหม่เมื่อมีที่นั่งว่าง',
+  'ข้อมูลในแบบฟอร์มไม่ครบถ้วนหรือไม่ถูกต้อง',
+  'ลักษณะงานยังไม่จำเป็นต้องใช้บัญชี Team ใช้บัญชีทั่วไปได้',
+  'กรุณาให้ผู้บังคับบัญชารับรองความจำเป็นก่อน',
+];
 
 export interface Announcement {
   id: string;
@@ -213,3 +245,59 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
   revoked: 'ถอนสิทธิ์แล้ว',
   cancelled: 'ยกเลิกคำขอ',
 };
+
+// ---------------------------------------------------------------- admin dashboard
+
+export function needsCheckin(r: Pick<AccessRequest, 'status' | 'checkinRound'>, checkin?: CheckinRound | null): boolean {
+  return r.status === 'approved' && !!checkin && r.checkinRound !== checkin.round;
+}
+
+export interface DashboardStats {
+  pending: number;
+  active: number;
+  free: number;
+  expiring: number;
+  expired: number;
+  renewals: number;
+  notInvited: number;
+  toRemove: number;
+  unconfirmed: number;
+  avgDecisionDays: number | null;
+  approvalRate: number | null;
+  byDept: { dept: string; active: number; pending: number }[];
+}
+
+export function dashboardStats(
+  reqs: AccessRequest[], meta: Record<string, AdminMeta | undefined>, settings: PublicSettings, now: number,
+): DashboardStats {
+  const approved = reqs.filter((r) => r.status === 'approved');
+  const pending = reqs.filter((r) => r.status === 'pending');
+  const decided = reqs.filter((r) => r.decidedAt && !r.manual && (r.status === 'approved' || r.status === 'rejected' || r.status === 'revoked'));
+  const everApproved = decided.filter((r) => r.approvedAt).length;
+  const timed = reqs.filter((r) => r.approvedAt && !r.manual);
+  const avg = timed.length
+    ? timed.reduce((sum, r) => sum + ((r.approvedAt as number) - r.createdAt), 0) / timed.length / DAY
+    : null;
+  const depts = new Map<string, { active: number; pending: number }>();
+  for (const r of [...approved, ...pending]) {
+    const d = depts.get(r.department) ?? { active: 0, pending: 0 };
+    if (r.status === 'approved') d.active++; else d.pending++;
+    depts.set(r.department, d);
+  }
+  return {
+    pending: pending.length,
+    active: approved.length,
+    free: Math.max(0, settings.totalSeats - settings.activeCount),
+    expiring: approved.filter((r) => seatState(r.expiresAt, now) === 'expiring').length,
+    expired: approved.filter((r) => seatState(r.expiresAt, now) === 'expired').length,
+    renewals: approved.filter((r) => r.renewRequested).length,
+    notInvited: approved.filter((r) => meta[r.uid]?.ws !== 'invited').length,
+    toRemove: reqs.filter((r) => r.status !== 'approved' && meta[r.uid]?.ws === 'invited').length,
+    unconfirmed: approved.filter((r) => needsCheckin(r, settings.checkin)).length,
+    avgDecisionDays: avg === null ? null : Math.round(avg * 10) / 10,
+    approvalRate: decided.length ? Math.round((everApproved / decided.length) * 100) : null,
+    byDept: [...depts.entries()]
+      .map(([dept, v]) => ({ dept, ...v }))
+      .sort((a, b) => b.active + b.pending - (a.active + a.pending) || a.dept.localeCompare(b.dept, 'th')),
+  };
+}

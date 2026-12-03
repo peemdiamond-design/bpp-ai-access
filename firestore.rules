@@ -50,9 +50,9 @@ service cloud.firestore {
     match /requests/{uid} {
       allow read: if isOwner(uid) || isAdmin();
 
-      allow create: if isOwner(uid)
+      allow create: if isAdmin() || (isOwner(uid)
         && request.resource.data.keys().hasOnly(userKeys())
-        && validUserFields(request.resource.data, uid);
+        && validUserFields(request.resource.data, uid));
 
       allow update: if isAdmin() || (isOwner(uid) && (
         // (re)submit or edit while not approved; admin fields stay untouched
@@ -68,6 +68,11 @@ service cloud.firestore {
         || (resource.data.status == 'approved'
           && request.resource.data.renewRequested == true
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['renewRequested', 'updatedAt']))
+        // confirm "still using it" for the currently open check-in round
+        || (resource.data.status == 'approved'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['checkinRound', 'checkinAt', 'updatedAt'])
+          && request.resource.data.checkinAt is int
+          && request.resource.data.checkinRound == get(/databases/$(database)/documents/config/public).data.checkin.round)
       ));
 
       allow delete: if isAdmin();
@@ -93,6 +98,11 @@ service cloud.firestore {
       allow delete: if isAdmin()
         || (isOwner(uid) && resource.data.state == 'pending'
             && getAfter(/databases/$(database)/documents/requests/$(uid)).data.status == 'cancelled');
+    }
+
+    // ---------- admin-only notes and ChatGPT workspace sync state ----------
+    match /adminMeta/{id} {
+      allow read, write: if isAdmin();
     }
 
     // ---------- announcements ----------

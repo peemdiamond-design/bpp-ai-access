@@ -4,8 +4,8 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
-  addMonths, DEFAULT_SETTINGS, fullName, type AccessRequest, type Announcement, type AuditEntry,
-  type FormInput, type PublicSettings, type RosterEntry,
+  addMonths, DEFAULT_SETTINGS, fullName, type AccessRequest, type AdminMeta, type Announcement, type AuditEntry,
+  type FormInput, type PublicSettings, type RosterEntry, type WsState,
 } from './model';
 
 export const refs = {
@@ -18,6 +18,8 @@ export const refs = {
   announcements: () => collection(db, 'announcements'),
   announcement: (id: string) => doc(db, 'announcements', id),
   audit: () => collection(db, 'audit'),
+  meta: (id: string) => doc(db, 'adminMeta', id),
+  metaAll: () => collection(db, 'adminMeta'),
 };
 
 export function watch<T>(q: Query<DocumentData>, cb: (rows: T[]) => void, onErr?: (e: Error) => void) {
@@ -35,6 +37,7 @@ export const queries = {
   allRequests: () => query(refs.requests(), orderBy('createdAt', 'desc')),
   roster: () => query(refs.rosterAll(), orderBy('queuedAt', 'asc')),
   audit: () => query(refs.audit(), orderBy('at', 'desc'), limit(200)),
+  meta: () => query(refs.metaAll()),
 };
 
 export function mergeSettings(data?: Partial<PublicSettings>): PublicSettings {
@@ -102,6 +105,12 @@ export async function requestRenewal(uid: string): Promise<void> {
   await updateDoc(refs.request(uid), { renewRequested: true, updatedAt: Date.now() });
 }
 
+/** Member confirms they still use their seat for the open check-in round. */
+export async function confirmCheckin(uid: string, round: string): Promise<void> {
+  const now = Date.now();
+  await updateDoc(refs.request(uid), { checkinRound: round, checkinAt: now, updatedAt: now });
+}
+
 // ---------------------------------------------------------------- admin actions
 
 async function audit(by: string, action: string, target?: string, detail?: string) {
@@ -165,7 +174,10 @@ export async function renewRequest(req: AccessRequest, admin: string, months: nu
 }
 
 export async function saveSettings(s: PublicSettings, admin: string) {
-  await setDoc(refs.settings(), s, { merge: true });
+  // activeCount and checkin have their own writers; never overwrite them from a stale form.
+  const { activeCount: _a, checkin: _c, ...rest } = s;
+  void _a; void _c;
+  await setDoc(refs.settings(), rest, { merge: true });
   await audit(admin, 'settings', '', `ที่นั่ง ${s.totalSeats} · อายุสิทธิ์ ${s.termMonths} เดือน`);
 }
 
@@ -180,7 +192,7 @@ export async function recountSeats(admin: string): Promise<number> {
 export async function saveAdmins(emails: string[], admin: string) {
   const clean = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
   if (!clean.includes(admin.toLowerCase())) throw new Error('ห้ามลบตัวเองออกจากผู้ดูแลระบบ');
-  await setDoc(refs.admins(), { emails: clean });
+  await setDoc(refs.admins(), { emails: clean }, { merge: true });
   await audit(admin, 'admins', '', `${clean.length} คน`);
 }
 
@@ -197,3 +209,66 @@ export async function deleteAnnouncement(a: Announcement, admin: string) {
 }
 
 export type { AuditEntry };
+
+// ---------------------------------------------------------------- admin extras
+
+export async function saveRejectReasons(reasons: string[], admin: string) {
+  const clean = [...new Set(reasons.map((r) => r.trim()).filter(Boolean))].slice(0, 20);
+  await setDoc(refs.admins(), { rejectReasons: clean }, { merge: true });
+  await audit(admin, 'reject-reasons', '', `${clean.length} รายการ`);
+}
+
+/** Admin-only note / ChatGPT-sync state for one request. */
+export async function saveMeta(id: string, patch: Partial<Omit<AdminMeta, 'id'>>, admin: string, target?: string) {
+  await setDoc(refs.meta(id), { ...patch, updatedAt: Date.now(), updatedBy: admin }, { merge: true });
+  if (patch.ws) {
+    const label: Record<WsState, string> = { invited: 'เชิญเข้า ChatGPT แล้ว', removed: 'นำออกจาก ChatGPT แล้ว', none: 'ยังไม่เชิญ' };
+    await audit(admin, 'workspace', target ?? id, label[patch.ws]);
+  }
+}
+
+export interface ManualMember {
+  rank: string;
+  firstName: string;
+  lastName: string;
+  position: string;
+  department: string;
+  seatEmail: string;
+}
+
+/** Adds someone who already holds a seat (e.g. from before this system existed). */
+export async function addManualMember(m: ManualMember, admin: string, months: number, inWorkspace: boolean) {
+  const now = Date.now();
+  const id = `manual-${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const expiresAt = addMonths(now, months);
+  const req = {
+    uid: id, email: '', seatEmail: m.seatEmail.trim().toLowerCase(), rank: m.rank,
+    firstName: m.firstName.trim(), lastName: m.lastName.trim(), position: m.position.trim(), department: m.department.trim(),
+    phone: '', purpose: 'เพิ่มโดยผู้ดูแลระบบ (มีสิทธิ์อยู่ก่อนแล้ว)', useCases: [] as string[], frequency: '',
+    status: 'approved' as const, renewRequested: false, manual: true,
+    createdAt: now, updatedAt: now, approvedAt: now, expiresAt, decidedAt: now, decidedBy: admin, adminNote: '',
+  };
+  await runTransaction(db, async (tx) => {
+    const settings = mergeSettings((await tx.get(refs.settings())).data() as Partial<PublicSettings>);
+    if (settings.activeCount >= settings.totalSeats) throw new Error('ที่นั่งเต็มแล้ว — เพิ่มจำนวนที่นั่งในหน้าตั้งค่าก่อน');
+    tx.set(refs.request(id), { ...req, policyVersion: settings.policyVersion });
+    tx.set(refs.roster(id), {
+      uid: id, rank: req.rank, name: `${req.firstName} ${req.lastName}`, department: req.department,
+      state: 'active', queuedAt: now, since: now, expiresAt,
+    } satisfies RosterEntry);
+    tx.set(refs.settings(), { activeCount: increment(1) }, { merge: true });
+    if (inWorkspace) tx.set(refs.meta(id), { ws: 'invited', updatedAt: now, updatedBy: admin }, { merge: true });
+  });
+  await audit(admin, 'manual-add', fullName(req), `${months} เดือน · ${req.seatEmail}`);
+}
+
+export async function openCheckin(days: number, admin: string) {
+  const now = Date.now();
+  await setDoc(refs.settings(), { checkin: { round: now.toString(36), openedAt: now, deadline: now + days * 86_400_000 } }, { merge: true });
+  await audit(admin, 'checkin-open', '', `${days} วัน`);
+}
+
+export async function closeCheckin(admin: string) {
+  await setDoc(refs.settings(), { checkin: null }, { merge: true });
+  await audit(admin, 'checkin-close');
+}

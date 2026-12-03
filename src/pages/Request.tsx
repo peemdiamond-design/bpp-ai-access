@@ -9,6 +9,7 @@ import {
   type AccessRequest, type FormInput, type PublicSettings, type RosterEntry,
 } from '../lib/model';
 import { Badge, errorText, Icon, Modal, Notice, Spinner, toast } from '../components/ui';
+import { CheckinNotice } from '../components/Checkin';
 
 export function SignInGate({ title, children }: { title: string; children?: React.ReactNode }) {
   const { signIn } = useAuth();
@@ -91,6 +92,7 @@ function MyStatus({ req, onEdit }: { req: AccessRequest; onEdit: () => void }) {
       )}
       {req.status === 'approved' && (
         <>
+          <CheckinNotice req={req} settings={settings} />
           {state === 'expired' ? (
             <Notice tone="bad" title="สิทธิ์หมดอายุแล้ว">กดขอต่ออายุ หรือรอผู้ดูแลพิจารณา</Notice>
           ) : state === 'expiring' && req.expiresAt ? (

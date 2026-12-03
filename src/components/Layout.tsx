@@ -6,6 +6,7 @@ import { queries } from '../lib/api';
 import type { Announcement } from '../lib/model';
 import { UNIT } from '../content';
 import { Icon, Logo, Toaster, toast, errorText } from './ui';
+import { CheckinBar } from './Checkin';
 
 export function Layout() {
   const { user, isAdmin, signIn, signOut } = useAuth();
@@ -57,6 +58,7 @@ export function Layout() {
           </nav>
         </div>
       </header>
+      <CheckinBar />
       <AnnouncementBar />
       <main id="main"><Outlet /></main>
       <footer className="site-footer">
