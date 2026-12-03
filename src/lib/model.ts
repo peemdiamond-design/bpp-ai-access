@@ -1,0 +1,215 @@
+// Pure data types and helpers (no Firebase imports) so they can be unit-tested.
+
+export type RequestStatus = 'pending' | 'approved' | 'rejected' | 'revoked' | 'cancelled';
+
+export interface AccessRequest {
+  uid: string;
+  email: string; // Google sign-in email
+  seatEmail: string; // email to invite into the ChatGPT Team workspace
+  rank: string;
+  firstName: string;
+  lastName: string;
+  position: string;
+  department: string;
+  phone: string;
+  purpose: string;
+  useCases: string[];
+  frequency: string;
+  policyVersion: number;
+  status: RequestStatus;
+  renewRequested?: boolean;
+  createdAt: number; // ms epoch
+  updatedAt: number;
+  decidedAt?: number;
+  decidedBy?: string;
+  adminNote?: string;
+  approvedAt?: number;
+  expiresAt?: number;
+}
+
+/** Public-to-members roster entry. Holds only what other members may see. */
+export interface RosterEntry {
+  uid: string;
+  rank: string;
+  name: string;
+  department: string;
+  state: 'pending' | 'active';
+  queuedAt: number;
+  since?: number;
+  expiresAt?: number;
+}
+
+export interface PublicSettings {
+  totalSeats: number;
+  activeCount: number;
+  termMonths: number;
+  policyVersion: number;
+  departments: string[];
+  contact: string;
+  workspaceName: string;
+}
+
+export interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  level: 'info' | 'warn' | 'success';
+  pinned: boolean;
+  active: boolean;
+  createdAt: number;
+}
+
+export interface AuditEntry {
+  id: string;
+  at: number;
+  by: string;
+  action: string;
+  target?: string;
+  detail?: string;
+}
+
+export const DEFAULT_SETTINGS: PublicSettings = {
+  totalSeats: 10,
+  activeCount: 0,
+  termMonths: 6,
+  policyVersion: 1,
+  departments: [
+    'ฝ่ายอำนวยการ',
+    'กองกำกับการ 1',
+    'กองกำกับการ 2',
+    'กองกำกับการ 3',
+    'กองกำกับการ 4',
+    'ศูนย์ฝึก',
+    'อื่น ๆ',
+  ],
+  contact: 'ฝ่ายอำนวยการ บก.กฝ. บช.ตชด.',
+  workspaceName: 'ChatGPT Team',
+};
+
+export const RANKS = [
+  'ส.ต.ต.', 'ส.ต.ท.', 'ส.ต.อ.', 'จ.ส.ต.', 'ด.ต.',
+  'ร.ต.ต.', 'ร.ต.ท.', 'ร.ต.อ.', 'พ.ต.ต.', 'พ.ต.ท.', 'พ.ต.อ.',
+  'พล.ต.ต.', 'พล.ต.ท.',
+  'นาย', 'นาง', 'นางสาว',
+];
+
+export const DAY = 86_400_000;
+export const EXPIRING_SOON_DAYS = 14;
+
+export function fullName(r: Pick<AccessRequest, 'rank' | 'firstName' | 'lastName'>): string {
+  return `${r.rank} ${r.firstName} ${r.lastName}`.replace(/\s+/g, ' ').trim();
+}
+
+/** Adds calendar months, clamping to the last day of the target month. */
+export function addMonths(ms: number, months: number): number {
+  const d = new Date(ms);
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + months);
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, last));
+  return d.getTime();
+}
+
+export type SeatState = 'active' | 'expiring' | 'expired';
+
+export function seatState(expiresAt: number | undefined, now: number): SeatState {
+  if (!expiresAt) return 'active';
+  if (expiresAt <= now) return 'expired';
+  if (expiresAt - now <= EXPIRING_SOON_DAYS * DAY) return 'expiring';
+  return 'active';
+}
+
+export function daysLeft(expiresAt: number, now: number): number {
+  return Math.ceil((expiresAt - now) / DAY);
+}
+
+export interface SeatSummary {
+  total: number;
+  used: number;
+  free: number;
+  pending: number;
+  percent: number;
+}
+
+export function seatSummary(totalSeats: number, activeCount: number, pending: number): SeatSummary {
+  const total = Math.max(0, Math.floor(totalSeats));
+  const used = Math.max(0, Math.floor(activeCount));
+  const free = Math.max(0, total - used);
+  return { total, used, free, pending, percent: total ? Math.min(100, Math.round((used / total) * 100)) : 0 };
+}
+
+/** 1-based position of `uid` among pending roster entries, ordered by queue time. */
+export function queuePosition(entries: RosterEntry[], uid: string): number | null {
+  const q = entries.filter((e) => e.state === 'pending').sort((a, b) => a.queuedAt - b.queuedAt);
+  const i = q.findIndex((e) => e.uid === uid);
+  return i < 0 ? null : i + 1;
+}
+
+const PHONE_RE = /^0\d{8,9}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export interface FormInput {
+  rank: string;
+  firstName: string;
+  lastName: string;
+  position: string;
+  department: string;
+  phone: string;
+  seatEmail: string;
+  purpose: string;
+  useCases: string[];
+  frequency: string;
+  agreements: boolean[];
+}
+
+export function validateForm(f: FormInput): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!RANKS.includes(f.rank)) e.rank = 'กรุณาเลือกยศ/คำนำหน้า';
+  if (!f.firstName.trim()) e.firstName = 'กรุณากรอกชื่อ';
+  if (!f.lastName.trim()) e.lastName = 'กรุณากรอกนามสกุล';
+  if (!f.position.trim()) e.position = 'กรุณากรอกตำแหน่ง';
+  if (!f.department.trim()) e.department = 'กรุณาเลือกสังกัด';
+  const phone = f.phone.replace(/[\s-]/g, '');
+  if (!PHONE_RE.test(phone)) e.phone = 'เบอร์โทรศัพท์ไม่ถูกต้อง (เช่น 0812345678)';
+  if (!EMAIL_RE.test(f.seatEmail.trim())) e.seatEmail = 'อีเมลไม่ถูกต้อง';
+  if (f.purpose.trim().length < 20) e.purpose = 'กรุณาอธิบายวัตถุประสงค์อย่างน้อย 20 ตัวอักษร';
+  if (f.purpose.length > 1000) e.purpose = 'ไม่เกิน 1,000 ตัวอักษร';
+  if (f.useCases.length === 0) e.useCases = 'เลือกลักษณะงานอย่างน้อย 1 ข้อ';
+  if (!f.frequency) e.frequency = 'กรุณาเลือกความถี่';
+  if (f.agreements.length === 0 || !f.agreements.every(Boolean)) e.agreements = 'ต้องยอมรับข้อตกลงทุกข้อ';
+  return e;
+}
+
+function csvCell(v: unknown): string {
+  const s = v == null ? '' : String(v);
+  // Neutralise spreadsheet formula injection, then quote.
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+export function toCsv(rows: Record<string, unknown>[], columns: { key: string; label: string }[]): string {
+  const head = columns.map((c) => csvCell(c.label)).join(',');
+  const body = rows.map((r) => columns.map((c) => csvCell(r[c.key])).join(',')).join('\r\n');
+  return '﻿' + head + (rows.length ? '\r\n' + body : '');
+}
+
+export function formatThaiDate(ms?: number): string {
+  if (!ms) return '-';
+  return new Date(ms).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+export function formatThaiDateTime(ms?: number): string {
+  if (!ms) return '-';
+  return new Date(ms).toLocaleString('th-TH', {
+    day: 'numeric', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit',
+  });
+}
+
+export const STATUS_LABEL: Record<RequestStatus, string> = {
+  pending: 'รอพิจารณา',
+  approved: 'อนุมัติแล้ว',
+  rejected: 'ไม่อนุมัติ',
+  revoked: 'ถอนสิทธิ์แล้ว',
+  cancelled: 'ยกเลิกคำขอ',
+};

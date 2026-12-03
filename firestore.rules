@@ -1,0 +1,110 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function adminsDoc() { return /databases/$(database)/documents/config/admins; }
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && exists(adminsDoc())
+        && request.auth.token.email.lower() in get(adminsDoc()).data.emails;
+    }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function str(v, max) { return v is string && v.size() <= max; }
+    function nonEmpty(v, max) { return str(v, max) && v.size() > 0; }
+
+    // ---------- config ----------
+    match /config/public {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /config/admins {
+      // Readable only by admins: a successful read is how the app detects admin rights.
+      allow read, write: if isAdmin();
+    }
+
+    // ---------- access requests (private: owner + admins) ----------
+    function userKeys() {
+      return ['uid', 'email', 'seatEmail', 'rank', 'firstName', 'lastName', 'position', 'department', 'phone',
+              'purpose', 'useCases', 'frequency', 'policyVersion', 'status', 'renewRequested', 'createdAt', 'updatedAt'];
+    }
+    function adminKeys() { return ['decidedAt', 'decidedBy', 'adminNote', 'approvedAt', 'expiresAt']; }
+
+    function validUserFields(d, uid) {
+      return d.uid == uid
+        && d.email == request.auth.token.email
+        && nonEmpty(d.seatEmail, 120) && d.seatEmail.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && nonEmpty(d.rank, 20) && nonEmpty(d.firstName, 60) && nonEmpty(d.lastName, 60)
+        && nonEmpty(d.position, 80) && nonEmpty(d.department, 80)
+        && d.phone is string && d.phone.matches('^0[0-9]{8,9}$')
+        && str(d.purpose, 1000) && d.purpose.size() >= 20
+        && d.useCases is list && d.useCases.size() > 0 && d.useCases.size() <= 12
+        && nonEmpty(d.frequency, 20)
+        && d.policyVersion is int
+        && d.renewRequested == false
+        && d.createdAt is int && d.updatedAt is int
+        && d.status == 'pending';
+    }
+
+    match /requests/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(userKeys())
+        && validUserFields(request.resource.data, uid);
+
+      allow update: if isAdmin() || (isOwner(uid) && (
+        // (re)submit or edit while not approved; admin fields stay untouched
+        (resource.data.status in ['pending', 'rejected', 'revoked', 'cancelled']
+          && request.resource.data.keys().hasOnly(userKeys().concat(adminKeys()))
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(adminKeys())
+          && validUserFields(request.resource.data, uid))
+        // cancel a pending request
+        || (resource.data.status == 'pending'
+          && request.resource.data.status == 'cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']))
+        // ask for renewal of an approved seat
+        || (resource.data.status == 'approved'
+          && request.resource.data.renewRequested == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['renewRequested', 'updatedAt']))
+      ));
+
+      allow delete: if isAdmin();
+    }
+
+    // ---------- roster (members can see rank/name/department only) ----------
+    match /roster/{uid} {
+      allow read: if signedIn();
+
+      function ownPending() {
+        return isOwner(uid)
+          && request.resource.data.keys().hasOnly(['uid', 'rank', 'name', 'department', 'state', 'queuedAt'])
+          && request.resource.data.uid == uid
+          && request.resource.data.state == 'pending'
+          && nonEmpty(request.resource.data.name, 130)
+          && nonEmpty(request.resource.data.department, 80)
+          && request.resource.data.queuedAt is int
+          && getAfter(/databases/$(database)/documents/requests/$(uid)).data.status == 'pending';
+      }
+
+      allow create: if isAdmin() || ownPending();
+      allow update: if isAdmin() || (resource.data.state == 'pending' && ownPending());
+      allow delete: if isAdmin()
+        || (isOwner(uid) && resource.data.state == 'pending'
+            && getAfter(/databases/$(database)/documents/requests/$(uid)).data.status == 'cancelled');
+    }
+
+    // ---------- announcements ----------
+    match /announcements/{id} {
+      allow read: if resource.data.active == true || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // ---------- audit log (append-only) ----------
+    match /audit/{id} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+  }
+}
