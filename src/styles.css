@@ -547,7 +547,7 @@ td .badge:first-child { margin-left: 0; }
 /* ---------- theme picker ---------- */
 .theme-pick { border: 0; padding: 0; }
 .theme-options { display: flex; flex-direction: column; gap: 8px; margin-bottom: 6px; }
-.theme-opt { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; cursor: pointer; }
+.field .theme-opt { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; cursor: pointer; }
 .theme-opt.on { border-color: var(--navy-800); background: var(--tint); }
 .theme-opt input { accent-color: var(--navy-800); }
 .theme-opt .swatch { width: 36px; height: 36px; border-radius: 8px; flex: none; border: 1px solid rgba(0, 0, 0, .1); }
